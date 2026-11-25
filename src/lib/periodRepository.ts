@@ -1,5 +1,6 @@
 import { compareDateKeys } from '../utils/date'
 import type { PeriodEntry } from '../types/period'
+import type { WellnessCheckIn, WellnessGoal, WellnessGoalsResponse } from '../types/wellness'
 import { getStoredToken } from '../context/AuthContext'
 import {
   getApiBaseUrl as getConfiguredApiBaseUrl,
@@ -26,6 +27,29 @@ interface StoredPeriodRecord extends PeriodEntry {
   userId: string
   createdAt: string
   updatedAt: string
+}
+
+function normalizeWellnessGoal(value: unknown): WellnessGoal | null {
+  if (!value || typeof value !== 'object') {
+    return null
+  }
+
+  const goal = value as { id?: unknown; title?: unknown; days?: unknown; completed?: unknown }
+  if (typeof goal.id !== 'string' || typeof goal.title !== 'string') {
+    return null
+  }
+
+  if (Array.isArray(goal.days)) {
+    const days = [...new Set(goal.days.filter((day): day is number => Number.isInteger(day) && day >= 0 && day <= 6))]
+    return days.length > 0 ? { id: goal.id, title: goal.title, days } : null
+  }
+
+  // Migrate the old goal shape, which had a single all-time `completed` flag.
+  if (typeof goal.completed === 'boolean') {
+    return { id: goal.id, title: goal.title, days: [0, 1, 2, 3, 4, 5, 6] }
+  }
+
+  return null
 }
 
 function getPersistenceApiBaseUrl() {
@@ -86,5 +110,72 @@ export async function upsertPeriodEntry(entry: PeriodEntry) {
 export async function deletePeriodEntry(date: string) {
   await apiRequest(`/api/period-entries/${encodeURIComponent(date)}`, {
     method: 'DELETE',
+  })
+}
+
+export async function listMonthlyNotes(): Promise<Record<string, string>> {
+  const response: unknown = await apiRequest('/api/monthly-notes')
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    return {}
+  }
+
+  return Object.entries(response).reduce<Record<string, string>>((notes, [month, note]) => {
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && typeof note === 'string') {
+      notes[month] = note
+    }
+    return notes
+  }, {})
+}
+
+export async function upsertMonthlyNote(month: string, note: string) {
+  await apiRequest(`/api/monthly-notes/${encodeURIComponent(month)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ note }),
+  })
+}
+
+export async function getWellnessGoals(): Promise<WellnessGoalsResponse> {
+  const response: unknown = await apiRequest('/api/wellness-goals')
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    return { initialized: false, schemaVersion: 0, goals: [] }
+  }
+
+  const result = response as { initialized?: unknown; schemaVersion?: unknown; goals?: unknown }
+  return {
+    initialized: result.initialized === true,
+    schemaVersion: typeof result.schemaVersion === 'number' ? result.schemaVersion : 1,
+    goals: Array.isArray(result.goals)
+      ? result.goals.map(normalizeWellnessGoal).filter((goal): goal is WellnessGoal => goal !== null)
+      : [],
+  }
+}
+
+export async function upsertWellnessGoals(goals: WellnessGoal[]) {
+  await apiRequest('/api/wellness-goals', {
+    method: 'PUT',
+    body: JSON.stringify({ schemaVersion: 2, goals }),
+  })
+}
+
+export async function getWellnessCheckIn(date: string): Promise<WellnessCheckIn> {
+  const response: unknown = await apiRequest(`/api/wellness-goals/check-ins/${encodeURIComponent(date)}`)
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    return { initialized: false, checkedIn: false, completedGoalIds: [] }
+  }
+
+  const result = response as { initialized?: unknown; checkedIn?: unknown; completedGoalIds?: unknown }
+  return {
+    initialized: result.initialized === true,
+    checkedIn: result.checkedIn === true,
+    completedGoalIds: Array.isArray(result.completedGoalIds)
+      ? result.completedGoalIds.filter((id): id is string => typeof id === 'string')
+      : [],
+  }
+}
+
+export async function upsertWellnessCheckIn(date: string, completedGoalIds: string[]) {
+  await apiRequest(`/api/wellness-goals/check-ins/${encodeURIComponent(date)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ completedGoalIds }),
   })
 }

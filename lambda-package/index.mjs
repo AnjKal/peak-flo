@@ -821,6 +821,255 @@ app.delete(
 
 
 // ============================================================
+// MONTHLY NOTES AND WELLNESS GOALS
+// ============================================================
+
+const MONTHLY_NOTE_PREFIX = 'NOTE#'
+const GOALS_SORT_KEY = '__GOALS__'
+const CHECK_IN_PREFIX = 'CHECKIN#'
+const WELLNESS_SCHEMA_VERSION = 2
+
+function isValidMonthKey(value) {
+  return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+}
+
+function isValidWellnessGoal(value) {
+  return (
+    value &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    typeof value.title === 'string' &&
+    value.title.trim().length > 0 &&
+    (Array.isArray(value.days)
+      ? value.days.length > 0 && value.days.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+      : typeof value.completed === 'boolean')
+  )
+}
+
+function normalizeWellnessGoal(goal) {
+  return {
+    id: goal.id,
+    title: goal.title.trim(),
+    days: Array.isArray(goal.days)
+      ? [...new Set(goal.days)]
+      : [0, 1, 2, 3, 4, 5, 6],
+  }
+}
+
+app.get('/api/monthly-notes', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  try {
+    const result = await db.send(
+      new QueryCommand({
+        TableName: tableName,
+        KeyConditionExpression: 'userId = :userId AND begins_with(#sortKey, :notePrefix)',
+        ExpressionAttributeNames: {
+          '#sortKey': 'date',
+        },
+        ExpressionAttributeValues: {
+          ':userId': user.username,
+          ':notePrefix': MONTHLY_NOTE_PREFIX,
+        },
+      }),
+    )
+
+    const notes = {}
+    for (const item of result.Items ?? []) {
+      const month = typeof item.date === 'string' ? item.date.slice(MONTHLY_NOTE_PREFIX.length) : ''
+      if (isValidMonthKey(month) && typeof item.note === 'string') {
+        notes[month] = item.note
+      }
+    }
+
+    response.json(notes)
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load monthly notes')
+  }
+})
+
+app.put('/api/monthly-notes/:month', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { month } = request.params
+  const { note } = request.body ?? {}
+  if (!isValidMonthKey(month) || typeof note !== 'string') {
+    response.status(400).send('Invalid monthly note payload')
+    return
+  }
+
+  const key = {
+    userId: user.username,
+    date: `${MONTHLY_NOTE_PREFIX}${month}`,
+  }
+
+  try {
+    await db.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          ...key,
+          // Keep an empty value as a tombstone so other devices do not
+          // re-upload an older cached note after this month was cleared.
+          note: note.trim() ? note : '',
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    )
+
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to save monthly note')
+  }
+})
+
+app.get('/api/wellness-goals', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  try {
+    const result = await db.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: {
+          userId: user.username,
+          date: GOALS_SORT_KEY,
+        },
+      }),
+    )
+
+    const item = result.Item
+    const goals = Array.isArray(item?.goals)
+      ? item.goals.filter(isValidWellnessGoal).map(normalizeWellnessGoal)
+      : []
+    response.json({
+      initialized: Boolean(item),
+      schemaVersion: Number(item?.schemaVersion) || (item ? 1 : 0),
+      goals,
+    })
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load wellness goals')
+  }
+})
+
+app.put('/api/wellness-goals', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { goals } = request.body ?? {}
+  if (!Array.isArray(goals) || !goals.every(isValidWellnessGoal)) {
+    response.status(400).send('Invalid wellness goals payload')
+    return
+  }
+
+  const normalizedGoals = goals.map(normalizeWellnessGoal)
+
+  try {
+    await db.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          userId: user.username,
+          date: GOALS_SORT_KEY,
+          schemaVersion: WELLNESS_SCHEMA_VERSION,
+          goals: normalizedGoals,
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    )
+
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to save wellness goals')
+  }
+})
+
+app.get('/api/wellness-goals/check-ins/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  if (!isValidDateKey(date)) {
+    response.status(400).send('Invalid check-in date')
+    return
+  }
+
+  try {
+    const result = await db.send(
+      new GetCommand({
+        TableName: tableName,
+        Key: {
+          userId: user.username,
+          date: `${CHECK_IN_PREFIX}${date}`,
+        },
+      }),
+    )
+
+    const item = result.Item
+    response.json({
+      initialized: Boolean(item),
+      checkedIn: item?.checkedIn === true,
+      completedGoalIds: Array.isArray(item?.completedGoalIds)
+        ? item.completedGoalIds.filter((id) => typeof id === 'string')
+        : [],
+    })
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load daily check-in')
+  }
+})
+
+app.put('/api/wellness-goals/check-ins/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  const { completedGoalIds } = request.body ?? {}
+  if (
+    !isValidDateKey(date) ||
+    !Array.isArray(completedGoalIds) ||
+    !completedGoalIds.every((id) => typeof id === 'string')
+  ) {
+    response.status(400).send('Invalid daily check-in payload')
+    return
+  }
+
+  try {
+    await db.send(
+      new PutCommand({
+        TableName: tableName,
+        Item: {
+          userId: user.username,
+          date: `${CHECK_IN_PREFIX}${date}`,
+          checkedIn: true,
+          completedGoalIds: [...new Set(completedGoalIds)],
+          updatedAt: new Date().toISOString(),
+        },
+      }),
+    )
+
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to save daily check-in')
+  }
+})
+
+// ============================================================
 // LAMBDA HANDLER
 // ============================================================
 
@@ -828,3 +1077,4 @@ export const handler =
   serverlessExpress({
     app,
   })
+
