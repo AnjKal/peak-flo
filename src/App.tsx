@@ -18,21 +18,21 @@ import { PeriodProvider, usePeriodContext } from './context/PeriodContext'
 type CalendarView = 'calendar' | 'dashboard' | 'goals' | 'exercise' | 'food'
 
 const AFFIRMATIONS = [
-  'You deserve patience and care, especially from yourself.',
-  'Small steps count, even on the days they feel small.',
-  'You can begin again whenever you need to.',
-  'Your body deserves kindness, not criticism.',
-  'Rest is part of progress.',
-  'You are allowed to grow at your own pace.',
-  'Showing up for yourself is an achievement.',
-  'You can make space for both effort and ease.',
-  'One choice does not define your whole journey.',
-  'You are learning what works for you.',
-  'Your needs matter today.',
-  'You can take this one moment at a time.',
-  'Consistency can be gentle.',
-  'You have permission to adjust your plans.',
-  'Care for yourself with the same warmth you offer others.',
+  'I do not tolerate anything below the standard I have set for myself.',
+  'You are fire, sunshine, and a little bit of magic. You were never meant to be ordinary.',
+  'Walk like a princess. Think like a queen. Move like a woman who knows her worth.',
+  'I am not chasing anything. What belongs in my life knows how to find me.',
+  'I have high standards because I know what I deserve.',
+  'I am the prize. I am the privilege. I am the standard.',
+  'I do not shrink to make anyone comfortable. My light is not up for negotiation.',
+  'Soft heart. Sharp mind. Unshakable standards.',
+  'I enter every room like I have every right to be there — because I do.',
+  'I am a woman of elegance, ambition, grace, and quiet power.',
+  'I do not beg for respect, attention, or love. I simply stop entertaining their absence.',
+  'My presence is a gift, my time is precious, and my energy is sacred.',
+  'I am not here to be chosen by everyone. I am here to become someone I deeply admire.',
+  'I carry myself like the life I dream of is already becoming mine.',
+  'I am sunshine with a backbone, beauty with ambition, and softness with standards.',
 ]
 
 function displayName(username?: string) {
