@@ -1,6 +1,7 @@
 import { compareDateKeys } from '../utils/date'
 import type { PeriodEntry } from '../types/period'
 import type { WellnessCheckIn, WellnessGoal, WellnessGoalsResponse } from '../types/wellness'
+import type { ExerciseLog, FoodLog } from '../types/lifestyle'
 import { getStoredToken } from '../context/AuthContext'
 import {
   getApiBaseUrl as getConfiguredApiBaseUrl,
@@ -178,4 +179,53 @@ export async function upsertWellnessCheckIn(date: string, completedGoalIds: stri
     method: 'PUT',
     body: JSON.stringify({ completedGoalIds }),
   })
+}
+
+export async function listExerciseLogs(): Promise<ExerciseLog[]> {
+  const response: unknown = await apiRequest('/api/exercise-logs')
+  return Array.isArray(response)
+    ? response.filter(
+        (value): value is ExerciseLog =>
+          Boolean(value) &&
+          typeof value === 'object' &&
+          /^\d{4}-\d{2}-\d{2}$/.test((value as ExerciseLog).date) &&
+          typeof (value as ExerciseLog).planned === 'string' &&
+          typeof (value as ExerciseLog).actual === 'string',
+      )
+    : []
+}
+
+export async function upsertExerciseLog(log: ExerciseLog) {
+  await apiRequest(`/api/exercise-logs/${encodeURIComponent(log.date)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ planned: log.planned, actual: log.actual }),
+  })
+}
+
+export async function deleteExerciseLog(date: string) {
+  await apiRequest(`/api/exercise-logs/${encodeURIComponent(date)}`, { method: 'DELETE' })
+}
+
+export async function listFoodLogs(): Promise<FoodLog[]> {
+  const response: unknown = await apiRequest('/api/food-log')
+  return Array.isArray(response)
+    ? response.filter(
+        (value): value is FoodLog =>
+          Boolean(value) &&
+          typeof value === 'object' &&
+          /^\d{4}-\d{2}-\d{2}$/.test((value as FoodLog).date) &&
+          typeof (value as FoodLog).note === 'string',
+      )
+    : []
+}
+
+export async function upsertFoodLog(log: FoodLog) {
+  await apiRequest(`/api/food-log/${encodeURIComponent(log.date)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ note: log.note }),
+  })
+}
+
+export async function deleteFoodLog(date: string) {
+  await apiRequest(`/api/food-log/${encodeURIComponent(date)}`, { method: 'DELETE' })
 }

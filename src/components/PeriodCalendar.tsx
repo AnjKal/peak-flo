@@ -16,17 +16,18 @@ const starColorByIntensity: Record<BleedingIntensity, string> = {
   heavy: '#C2185B',
 }
 
-export function PeriodCalendar() {
+export function PeriodCalendar({ month, onMonthChange }: { month: Date; onMonthChange: (month: Date) => void }) {
   const { entries, monthlyNotes, updateMonthlyNote, syncMonthlyNote, isRemoteEnabled, error, upsertEntry, removeEntry } =
     usePeriodContext()
   const [selectedDate, setSelectedDate] = useState<Date | null>(null)
-  const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()))
   const [isSelectorOpen, setIsSelectorOpen] = useState(false)
+
+  const visibleMonth = month
 
   const entryByDate = useMemo(() => new Map(entries.map((entry) => [entry.date, entry])), [entries])
 
   const openSelector = (date: Date) => {
-    setVisibleMonth(startOfMonth(date))
+    onMonthChange(startOfMonth(date))
     setSelectedDate(date)
     setIsSelectorOpen(true)
   }
@@ -71,7 +72,7 @@ export function PeriodCalendar() {
               <DayPicker
                 mode="single"
                 month={visibleMonth}
-                onMonthChange={setVisibleMonth}
+                onMonthChange={onMonthChange}
                 captionLayout="label"
                 showOutsideDays
                 onDayClick={(day) => openSelector(day)}

@@ -7,6 +7,7 @@ import { CognitoJwtVerifier } from 'aws-jwt-verify'
 
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import {
+  DeleteCommand,
   DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
@@ -827,7 +828,30 @@ app.delete(
 const MONTHLY_NOTE_PREFIX = 'NOTE#'
 const GOALS_SORT_KEY = '__GOALS__'
 const CHECK_IN_PREFIX = 'CHECKIN#'
+const EXERCISE_PREFIX = 'EXERCISE#'
+const FOOD_PREFIX = 'FOOD#'
 const WELLNESS_SCHEMA_VERSION = 2
+
+async function queryRecordsByDatePrefix(userId, prefix) {
+  const items = []
+  let lastEvaluatedKey
+
+  do {
+    const result = await db.send(
+      new QueryCommand({
+        TableName: tableName,
+        KeyConditionExpression: 'userId = :userId AND begins_with(#sortKey, :prefix)',
+        ExpressionAttributeNames: { '#sortKey': 'date' },
+        ExpressionAttributeValues: { ':userId': userId, ':prefix': prefix },
+        ...(lastEvaluatedKey ? { ExclusiveStartKey: lastEvaluatedKey } : {}),
+      }),
+    )
+    items.push(...(result.Items ?? []))
+    lastEvaluatedKey = result.LastEvaluatedKey
+  } while (lastEvaluatedKey)
+
+  return items
+}
 
 function isValidMonthKey(value) {
   return typeof value === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
@@ -1066,6 +1090,151 @@ app.put('/api/wellness-goals/check-ins/:date', async (request, response) => {
     response.status(204).send()
   } catch (error) {
     response.status(500).send(error instanceof Error ? error.message : 'Unable to save daily check-in')
+  }
+})
+
+app.get('/api/exercise-logs', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  try {
+    const items = await queryRecordsByDatePrefix(user.username, EXERCISE_PREFIX)
+    response.json(items.map((item) => ({
+      date: item.date.slice(EXERCISE_PREFIX.length),
+      planned: typeof item.planned === 'string' ? item.planned : '',
+      actual: typeof item.actual === 'string' ? item.actual : '',
+    })))
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load exercise plans')
+  }
+})
+
+app.put('/api/exercise-logs/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  const { planned, actual } = request.body ?? {}
+  if (
+    !isValidDateKey(date) ||
+    typeof planned !== 'string' ||
+    typeof actual !== 'string' ||
+    (!planned.trim() && !actual.trim())
+  ) {
+    response.status(400).send('Invalid exercise plan payload')
+    return
+  }
+
+  try {
+    await db.send(new PutCommand({
+      TableName: tableName,
+      Item: {
+        userId: user.username,
+        date: `${EXERCISE_PREFIX}${date}`,
+        planned: planned.trim(),
+        actual: actual.trim(),
+        updatedAt: new Date().toISOString(),
+      },
+    }))
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to save exercise plan')
+  }
+})
+
+app.delete('/api/exercise-logs/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  if (!isValidDateKey(date)) {
+    response.status(400).send('Invalid exercise plan date')
+    return
+  }
+
+  try {
+    await db.send(new DeleteCommand({
+      TableName: tableName,
+      Key: { userId: user.username, date: `${EXERCISE_PREFIX}${date}` },
+    }))
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to delete exercise plan')
+  }
+})
+
+app.get('/api/food-log', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  try {
+    const items = await queryRecordsByDatePrefix(user.username, FOOD_PREFIX)
+    response.json(items.map((item) => ({
+      date: item.date.slice(FOOD_PREFIX.length),
+      note: typeof item.note === 'string' ? item.note : '',
+    })))
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load food journal')
+  }
+})
+
+app.put('/api/food-log/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  const { note } = request.body ?? {}
+  if (!isValidDateKey(date) || typeof note !== 'string' || !note.trim()) {
+    response.status(400).send('Invalid food journal payload')
+    return
+  }
+
+  try {
+    await db.send(new PutCommand({
+      TableName: tableName,
+      Item: {
+        userId: user.username,
+        date: `${FOOD_PREFIX}${date}`,
+        note: note.trim(),
+        updatedAt: new Date().toISOString(),
+      },
+    }))
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to save food journal entry')
+  }
+})
+
+app.delete('/api/food-log/:date', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { date } = request.params
+  if (!isValidDateKey(date)) {
+    response.status(400).send('Invalid food journal date')
+    return
+  }
+
+  try {
+    await db.send(new DeleteCommand({
+      TableName: tableName,
+      Key: { userId: user.username, date: `${FOOD_PREFIX}${date}` },
+    }))
+    response.status(204).send()
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to delete food journal entry')
   }
 })
 

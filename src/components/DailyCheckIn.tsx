@@ -5,7 +5,7 @@ import { usePeriodContext } from '../context/PeriodContext'
 import { Card, CardContent } from './ui/card'
 
 export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
-  const { goals, todayKey, todayCheckIn, saveTodayCheckIn, isRemoteEnabled, isLoading } = usePeriodContext()
+  const { goals, todayKey, todayCheckIn, saveTodayCheckIn, isRemoteEnabled } = usePeriodContext()
   const [selectedGoalIds, setSelectedGoalIds] = useState<string[]>(todayCheckIn.completedGoalIds)
   const date = new Date(`${todayKey}T12:00:00`)
   const dueGoals = useMemo(
@@ -19,13 +19,11 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
   }, [todayKey, todayCheckIn, checkInGoalIdsKey])
 
   const toggleGoal = (goalId: string, isComplete: boolean) => {
-    setSelectedGoalIds((currentIds) =>
-      isComplete ? [...new Set([...currentIds, goalId])] : currentIds.filter((id) => id !== goalId),
-    )
-  }
-
-  const handleCheckIn = () => {
-    saveTodayCheckIn(selectedGoalIds.filter((id) => dueGoals.some((goal) => goal.id === id)))
+    const nextIds = isComplete
+      ? [...new Set([...selectedGoalIds, goalId])]
+      : selectedGoalIds.filter((id) => id !== goalId)
+    setSelectedGoalIds(nextIds)
+    saveTodayCheckIn(nextIds.filter((id) => dueGoals.some((goal) => goal.id === id)))
   }
 
   return (
@@ -35,7 +33,7 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
           <div>
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#8A4B66]">Your daily practice</p>
             <h2 className="mt-1 text-xl font-semibold text-text">Check in for {format(date, 'EEEE, MMMM d')}</h2>
-            <p className="mt-1 text-sm text-[#7A7A7A]">Mark what you completed, then save today’s check-in.</p>
+            <p className="mt-1 text-sm text-[#7A7A7A]">Mark each practice; your check-in saves automatically.</p>
           </div>
           <button
             type="button"
@@ -71,17 +69,9 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-[#7A7A7A]">
                 {todayCheckIn.checkedIn
-                  ? 'You have checked in today. You can update your answers.'
-                  : 'Unchecked practices will be saved as not completed today.'}
+                  ? 'Your check-in is saved. Changes sync automatically.'
+                  : 'Your check-in saves automatically when you mark a practice.'}
               </p>
-              <button
-                type="button"
-                disabled={isLoading}
-                onClick={handleCheckIn}
-                className="inline-flex h-10 items-center justify-center rounded-full bg-accent px-5 text-sm font-medium text-white transition hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
-              >
-                {todayCheckIn.checkedIn ? 'Update check-in' : 'Save today’s check-in'}
-              </button>
             </div>
             <p className="text-xs text-[#8A4B66]">
               {isRemoteEnabled ? 'Check-ins sync to your account.' : 'Check-ins save on this device.'}
