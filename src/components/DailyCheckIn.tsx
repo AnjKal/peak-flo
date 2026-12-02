@@ -8,10 +8,13 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
   const { goals, todayKey, todayCheckIn, saveTodayCheckIn, isRemoteEnabled } = usePeriodContext()
   const [selectedGoalIds, setSelectedGoalIds] = useState<string[]>(todayCheckIn.completedGoalIds)
   const date = new Date(`${todayKey}T12:00:00`)
+  const weekday = date.getDay()
   const dueGoals = useMemo(
-    () => goals.filter((goal) => goal.days.includes(date.getDay())),
-    [goals, todayKey],
+    () => goals.filter((goal) => goal.days.includes(weekday)),
+    [goals, weekday],
   )
+  const completedCount = dueGoals.filter((goal) => selectedGoalIds.includes(goal.id)).length
+  const progress = dueGoals.length === 0 ? 0 : Math.round((completedCount / dueGoals.length) * 100)
   const checkInGoalIdsKey = todayCheckIn.completedGoalIds.join('|')
 
   useEffect(() => {
@@ -26,22 +29,40 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
     saveTodayCheckIn(nextIds.filter((id) => dueGoals.some((goal) => goal.id === id)))
   }
 
+  const toggleAllGoals = () => {
+    const allComplete = completedCount === dueGoals.length
+    const nextIds = allComplete ? [] : dueGoals.map((goal) => goal.id)
+    setSelectedGoalIds(nextIds)
+    saveTodayCheckIn(nextIds)
+  }
+
   return (
     <Card>
       <CardContent className="space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-[0.18em] text-[#8A4B66]">Your daily practice</p>
-            <h2 className="mt-1 text-xl font-semibold text-text">Check in for {format(date, 'EEEE, MMMM d')}</h2>
+            <h2 className="mt-1 break-words text-xl font-semibold text-text">Check in for {format(date, 'EEEE, MMMM d')}</h2>
             <p className="mt-1 text-sm text-[#7A7A7A]">Mark each practice; your check-in saves automatically.</p>
           </div>
-          <button
-            type="button"
-            onClick={onManageGoals}
-            className="inline-flex h-9 items-center justify-center rounded-full border border-[#E4AEC2] px-4 text-sm font-medium text-text transition hover:bg-[#FDEDF3]"
-          >
-            Manage goals
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {dueGoals.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleAllGoals}
+                className="inline-flex h-9 items-center justify-center rounded-full bg-[#FCEAF1] px-4 text-sm font-medium text-accent transition hover:bg-[#F8DDE8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {completedCount === dueGoals.length ? 'Undo all' : 'Mark all done'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onManageGoals}
+              className="inline-flex h-9 items-center justify-center rounded-full border border-[#E4AEC2] px-4 text-sm font-medium text-text transition hover:bg-[#FDEDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Manage goals
+            </button>
+          </div>
         </div>
 
         {dueGoals.length === 0 ? (
@@ -50,6 +71,30 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
           </p>
         ) : (
           <>
+            <div className="space-y-2 rounded-2xl bg-[#FFF4F8] px-4 py-3">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="font-semibold text-text">
+                  {completedCount === dueGoals.length ? 'Lovely work — you did it!' : 'Your progress today'}
+                </span>
+                <span className="tabular-nums text-[#8A4B66]">{completedCount} of {dueGoals.length}</span>
+              </div>
+              <div
+                className="h-2 overflow-hidden rounded-full bg-white"
+                role="progressbar"
+                aria-label="Today's practice progress"
+                aria-valuemin={0}
+                aria-valuemax={dueGoals.length}
+                aria-valuenow={completedCount}
+              >
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#EC407A] to-[#D81B60] transition-[width] duration-300"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+              <p className="sr-only" aria-live="polite">
+                {completedCount} of {dueGoals.length} practices completed today.
+              </p>
+            </div>
             <ul className="space-y-2">
               {dueGoals.map((goal) => (
                 <li key={goal.id}>
@@ -66,13 +111,11 @@ export function DailyCheckIn({ onManageGoals }: { onManageGoals: () => void }) {
                 </li>
               ))}
             </ul>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-[#7A7A7A]">
-                {todayCheckIn.checkedIn
-                  ? 'Your check-in is saved. Changes sync automatically.'
-                  : 'Your check-in saves automatically when you mark a practice.'}
-              </p>
-            </div>
+            <p className="text-xs text-[#7A7A7A]">
+              {todayCheckIn.checkedIn
+                ? 'Your check-in is saved. Changes sync automatically.'
+                : 'Your check-in saves automatically when you mark a practice.'}
+            </p>
             <p className="text-xs text-[#8A4B66]">
               {isRemoteEnabled ? 'Check-ins sync to your account.' : 'Check-ins save on this device.'}
             </p>

@@ -30,7 +30,7 @@ export function FoodJournal({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 text-text sm:px-6 sm:py-10">
+    <main className="min-h-screen bg-background px-4 pb-32 pt-6 text-text sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[900px] space-y-6">
         <header className="flex items-center justify-between gap-4">
           <div>

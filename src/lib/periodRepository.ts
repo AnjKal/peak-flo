@@ -1,6 +1,13 @@
 import { compareDateKeys } from '../utils/date'
 import type { PeriodEntry } from '../types/period'
-import type { WellnessCheckIn, WellnessGoal, WellnessGoalsResponse } from '../types/wellness'
+import type {
+  WellnessCheckIn,
+  WellnessCheckInRecord,
+  WellnessGoal,
+  WellnessGoalsResponse,
+  WellnessGoalScheduleSnapshot,
+  WellnessMonthlyReportData,
+} from '../types/wellness'
 import type { ExerciseLog, FoodLog } from '../types/lifestyle'
 import { getStoredToken } from '../context/AuthContext'
 import {
@@ -151,11 +158,79 @@ export async function getWellnessGoals(): Promise<WellnessGoalsResponse> {
   }
 }
 
-export async function upsertWellnessGoals(goals: WellnessGoal[]) {
+export async function upsertWellnessGoals(goals: WellnessGoal[], effectiveFrom?: string) {
   await apiRequest('/api/wellness-goals', {
     method: 'PUT',
-    body: JSON.stringify({ schemaVersion: 2, goals }),
+    body: JSON.stringify({ schemaVersion: 2, goals, ...(effectiveFrom ? { effectiveFrom } : {}) }),
   })
+}
+
+export async function getWellnessMonthlyReport(month: string): Promise<WellnessMonthlyReportData> {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    throw new Error('Invalid wellness report month.')
+  }
+
+  const response: unknown = await apiRequest(`/api/wellness-goals/reports/${encodeURIComponent(month)}`)
+  if (!response || typeof response !== 'object' || Array.isArray(response)) {
+    throw new Error('Unexpected response from the wellness report API.')
+  }
+
+  const result = response as {
+    month?: unknown
+    goals?: unknown
+    goalHistory?: unknown
+    checkIns?: unknown
+  }
+  if (result.month !== month || !Array.isArray(result.goals) || !Array.isArray(result.goalHistory) || !Array.isArray(result.checkIns)) {
+    throw new Error('Unexpected response from the wellness report API.')
+  }
+
+  const goalHistory = result.goalHistory.reduce<WellnessGoalScheduleSnapshot[]>((snapshots, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return snapshots
+    }
+
+    const snapshot = value as { effectiveFrom?: unknown; goals?: unknown }
+    if (
+      typeof snapshot.effectiveFrom === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(snapshot.effectiveFrom) &&
+      Array.isArray(snapshot.goals)
+    ) {
+      snapshots.push({
+        effectiveFrom: snapshot.effectiveFrom,
+        goals: snapshot.goals.map(normalizeWellnessGoal).filter((goal): goal is WellnessGoal => goal !== null),
+      })
+    }
+    return snapshots
+  }, [])
+
+  const checkIns = result.checkIns.reduce<WellnessCheckInRecord[]>((records, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return records
+    }
+
+    const checkIn = value as { date?: unknown; checkedIn?: unknown; completedGoalIds?: unknown }
+    if (
+      typeof checkIn.date === 'string' &&
+      new RegExp(`^${month}-\\d{2}$`).test(checkIn.date) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(checkIn.date) &&
+      Array.isArray(checkIn.completedGoalIds)
+    ) {
+      records.push({
+        date: checkIn.date,
+        checkedIn: checkIn.checkedIn === true,
+        completedGoalIds: checkIn.completedGoalIds.filter((id): id is string => typeof id === 'string'),
+      })
+    }
+    return records
+  }, [])
+
+  return {
+    month,
+    goals: result.goals.map(normalizeWellnessGoal).filter((goal): goal is WellnessGoal => goal !== null),
+    goalHistory,
+    checkIns,
+  }
 }
 
 export async function getWellnessCheckIn(date: string): Promise<WellnessCheckIn> {

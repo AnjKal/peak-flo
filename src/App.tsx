@@ -1,6 +1,15 @@
 import { format, startOfMonth } from 'date-fns'
 import { useState, type FocusEvent } from 'react'
-import { LogOut, Settings, Utensils } from 'lucide-react'
+import {
+  BarChart3,
+  CalendarDays,
+  Dumbbell,
+  LogOut,
+  Settings,
+  Sparkles,
+  Target,
+  Utensils,
+} from 'lucide-react'
 
 import { AuthPage } from './components/AuthPage'
 import { DailyCheckIn } from './components/DailyCheckIn'
@@ -8,6 +17,7 @@ import { DailyGoals } from './components/DailyGoals'
 import { DaysSinceCounter } from './components/DaysSinceCounter'
 import { ExercisePlanner } from './components/ExercisePlanner'
 import { FoodJournal } from './components/FoodJournal'
+import { GoalMonthlyReport } from './components/GoalMonthlyReport'
 import { MonthlyInsights } from './components/MonthlyInsights'
 import { PeriodCalendar } from './components/PeriodCalendar'
 import { RegularityDashboard } from './components/RegularityDashboard'
@@ -15,7 +25,15 @@ import { AuthProvider, useAuthContext } from './context/AuthContext'
 import { LifestyleProvider } from './context/LifestyleContext'
 import { PeriodProvider, usePeriodContext } from './context/PeriodContext'
 
-type CalendarView = 'calendar' | 'dashboard' | 'goals' | 'exercise' | 'food'
+type CalendarView = 'calendar' | 'dashboard' | 'goals' | 'goal-report' | 'exercise' | 'food'
+
+const NAV_ITEMS = [
+  { view: 'calendar', label: 'Today', icon: CalendarDays },
+  { view: 'dashboard', label: 'Insights', icon: BarChart3 },
+  { view: 'goals', label: 'Goals', icon: Target },
+  { view: 'exercise', label: 'Movement', icon: Dumbbell },
+  { view: 'food', label: 'Journal', icon: Utensils },
+] as const
 
 const AFFIRMATIONS = [
   'I do not tolerate anything below the standard I have set for myself.',
@@ -51,6 +69,7 @@ function CalendarPage() {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
   const todayKey = format(new Date(), 'yyyyMMdd')
   const affirmation = AFFIRMATIONS[Number(todayKey) % AFFIRMATIONS.length]
+  const todayLabel = format(new Date(), 'EEEE, MMMM d')
 
   const closeMenuOnBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -63,47 +82,61 @@ function CalendarPage() {
       {view === 'dashboard' ? (
         <RegularityDashboard onBack={() => setView('calendar')} />
       ) : view === 'goals' ? (
-        <DailyGoals onBack={() => setView('calendar')} />
+        <DailyGoals onBack={() => setView('calendar')} onViewReport={() => setView('goal-report')} />
+      ) : view === 'goal-report' ? (
+        <GoalMonthlyReport onBack={() => setView('goals')} />
       ) : view === 'exercise' ? (
         <ExercisePlanner onBack={() => setView('calendar')} />
       ) : view === 'food' ? (
         <FoodJournal onBack={() => setView('calendar')} />
       ) : (
-        <main className="min-h-screen bg-background px-4 py-6 text-text sm:px-6 sm:py-10">
+        <main className="min-h-screen bg-[radial-gradient(ellipse_at_top,_#FCEAF1_0%,_#FFF8FB_38%,_#FFF8FB_100%)] px-4 pb-32 pt-5 text-text sm:px-6 sm:pt-8">
           <div className="mx-auto w-full max-w-[800px] space-y-6">
-            <h1 className="text-center text-3xl font-semibold tracking-tight text-accent sm:text-4xl">
-              Peak Flo
-            </h1>
-            <section className="flex items-center justify-between gap-4 rounded-3xl border border-[#F0D5E0] bg-white/90 px-5 py-4 text-[#5A5A5A] shadow-[0_18px_45px_rgba(183,92,131,0.08)] sm:px-6">
-              <div>
-                <p className="font-semibold text-text">Hi, {displayName(user?.username)}.</p>
-                <p className="mt-1 text-sm">{affirmation}</p>
-              </div>
-              <div className="relative shrink-0" onBlur={closeMenuOnBlur}>
-                <button
-                  type="button"
-                  aria-label="Account settings"
-                  aria-expanded={accountMenuOpen}
-                  title="Account settings"
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E4AEC2] text-text transition hover:bg-[#FDEDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                  onClick={() => setAccountMenuOpen((open) => !open)}
-                >
-                  <Settings size={19} aria-hidden="true" />
-                </button>
-                {accountMenuOpen && (
-                  <div className="absolute right-0 top-12 z-40 min-w-40 rounded-xl border border-[#F0D5E0] bg-white p-2 shadow-lg">
-                    <button
-                      type="button"
-                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-text hover:bg-[#FFF4F8]"
-                      onClick={() => { setAccountMenuOpen(false); void signOut() }}
-                    >
-                      <LogOut size={16} aria-hidden="true" />
-                      Sign out
-                    </button>
+            <header className="relative isolate overflow-hidden rounded-[2rem] border border-white/80 bg-gradient-to-br from-[#FCEAF1] via-white to-[#FFF4F8] px-5 py-6 shadow-[0_18px_45px_rgba(183,92,131,0.1)] sm:px-8 sm:py-7">
+              <div aria-hidden="true" className="absolute -right-10 -top-14 -z-10 h-48 w-48 rounded-full bg-[#F8BBD0]/35 blur-2xl" />
+              <div aria-hidden="true" className="absolute -bottom-20 right-28 -z-10 h-40 w-40 rounded-full bg-white/80 blur-2xl" />
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-accent text-white shadow-[0_8px_18px_rgba(216,27,96,0.2)]">
+                      <Sparkles size={18} aria-hidden="true" />
+                    </span>
+                    <p className="text-sm font-bold tracking-wide text-accent">Peak Flo</p>
                   </div>
-                )}
+                  <p className="mt-5 text-xs font-semibold uppercase tracking-[0.18em] text-[#8A4B66]">{todayLabel}</p>
+                  <h1 className="mt-1 text-2xl font-semibold tracking-tight text-text sm:text-3xl">
+                    A little care goes a long way.
+                  </h1>
+                  <p className="mt-2 max-w-xl text-sm leading-6 text-[#6A5960]">
+                    Hi, {displayName(user?.username)}. {affirmation}
+                  </p>
+                </div>
+                <div className="relative shrink-0" onBlur={closeMenuOnBlur}>
+                  <button
+                    type="button"
+                    aria-label="Account settings"
+                    aria-expanded={accountMenuOpen}
+                    title="Account settings"
+                    className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E4AEC2] text-text transition hover:bg-[#FDEDF3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    onClick={() => setAccountMenuOpen((open) => !open)}
+                  >
+                    <Settings size={19} aria-hidden="true" />
+                  </button>
+                  {accountMenuOpen && (
+                    <div className="absolute right-0 top-12 z-40 min-w-40 rounded-xl border border-[#F0D5E0] bg-white p-2 shadow-lg">
+                      <button
+                        type="button"
+                        className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-text hover:bg-[#FFF4F8]"
+                        onClick={() => { setAccountMenuOpen(false); void signOut() }}
+                      >
+                        <LogOut size={16} aria-hidden="true" />
+                        Sign out
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-            </section>
+            </header>
             {isLoading && (
               <section className="rounded-3xl border border-[#F0D5E0] bg-white/90 p-6 text-sm text-[#5A5A5A] shadow-[0_18px_45px_rgba(183,92,131,0.08)]">
                 Loading saved data...
@@ -130,35 +163,32 @@ function CalendarPage() {
           </div>
         </main>
       )}
-      <nav className="fixed bottom-5 right-5 z-50 flex flex-col items-center gap-3" aria-label="Quick pages">
-        <button
-          type="button"
-          onClick={() => setView(view === 'exercise' ? 'calendar' : 'exercise')}
-          aria-label="Open exercise planner"
-          title="Exercise planner"
-          className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-white text-2xl shadow-[0_10px_28px_rgba(216,27,96,0.18)] transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <span aria-hidden="true">🏃‍♀️</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setView(view === 'food' ? 'calendar' : 'food')}
-          aria-label="Open food journal"
-          title="Food journal"
-          className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-white text-accent shadow-[0_10px_28px_rgba(216,27,96,0.18)] transition hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          <Utensils size={23} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-accent text-2xl shadow-[0_10px_28px_rgba(216,27,96,0.3)] transition hover:scale-105 hover:shadow-[0_14px_34px_rgba(216,27,96,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2"
-          aria-label={view === 'goals' ? 'Return to calendar' : 'Open daily goals'}
-          aria-pressed={view === 'goals'}
-          title={view === 'goals' ? 'Return to calendar' : 'Open daily goals'}
-          onClick={() => setView(view === 'goals' ? 'calendar' : 'goals')}
-        >
-          <span aria-hidden="true">🔥</span>
-        </button>
+      <nav
+        className="fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-2xl px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+        aria-label="Main navigation"
+      >
+        <div className="grid grid-cols-5 rounded-2xl border border-[#F0D5E0] bg-white/95 p-1.5 shadow-[0_12px_36px_rgba(92,45,65,0.16)] backdrop-blur-md">
+          {NAV_ITEMS.map(({ view: itemView, label, icon: Icon }) => {
+            const isCurrent = view === itemView || (itemView === 'goals' && view === 'goal-report')
+            return (
+              <button
+                key={itemView}
+                type="button"
+                onClick={() => setView(itemView)}
+                aria-label={label}
+                aria-current={isCurrent ? 'page' : undefined}
+                className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-[10px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:text-xs ${
+                  isCurrent
+                    ? 'bg-[#FCEAF1] text-accent'
+                    : 'text-[#7A6870] hover:bg-[#FFF4F8] hover:text-accent'
+                }`}
+              >
+                <Icon size={19} strokeWidth={isCurrent ? 2.4 : 1.8} aria-hidden="true" />
+                <span className="truncate">{label}</span>
+              </button>
+            )
+          })}
+        </div>
       </nav>
     </>
   )

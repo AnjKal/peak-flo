@@ -12,6 +12,7 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
+  TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb'
 
 import {
@@ -828,6 +829,7 @@ app.delete(
 const MONTHLY_NOTE_PREFIX = 'NOTE#'
 const GOALS_SORT_KEY = '__GOALS__'
 const CHECK_IN_PREFIX = 'CHECKIN#'
+const GOALS_HISTORY_PREFIX = 'GOAL_HISTORY#'
 const EXERCISE_PREFIX = 'EXERCISE#'
 const FOOD_PREFIX = 'FOOD#'
 const WELLNESS_SCHEMA_VERSION = 2
@@ -992,31 +994,114 @@ app.put('/api/wellness-goals', async (request, response) => {
     return
   }
 
-  const { goals } = request.body ?? {}
-  if (!Array.isArray(goals) || !goals.every(isValidWellnessGoal)) {
+  const { goals, effectiveFrom: requestedEffectiveFrom } = request.body ?? {}
+  if (
+    !Array.isArray(goals) ||
+    !goals.every(isValidWellnessGoal) ||
+    (requestedEffectiveFrom !== undefined && !isValidDateKey(requestedEffectiveFrom))
+  ) {
     response.status(400).send('Invalid wellness goals payload')
     return
   }
 
   const normalizedGoals = goals.map(normalizeWellnessGoal)
+  const now = new Date().toISOString()
+  const effectiveFrom = requestedEffectiveFrom ?? now.slice(0, 10)
 
   try {
     await db.send(
-      new PutCommand({
-        TableName: tableName,
-        Item: {
-          userId: user.username,
-          date: GOALS_SORT_KEY,
-          schemaVersion: WELLNESS_SCHEMA_VERSION,
-          goals: normalizedGoals,
-          updatedAt: new Date().toISOString(),
-        },
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: tableName,
+              Item: {
+                userId: user.username,
+                date: GOALS_SORT_KEY,
+                schemaVersion: WELLNESS_SCHEMA_VERSION,
+                goals: normalizedGoals,
+                updatedAt: now,
+              },
+            },
+          },
+          {
+            Put: {
+              TableName: tableName,
+              Item: {
+                userId: user.username,
+                date: `${GOALS_HISTORY_PREFIX}${effectiveFrom}`,
+                effectiveFrom,
+                goals: normalizedGoals,
+                updatedAt: now,
+              },
+            },
+          },
+        ],
       }),
     )
 
     response.status(204).send()
   } catch (error) {
     response.status(500).send(error instanceof Error ? error.message : 'Unable to save wellness goals')
+  }
+})
+
+app.get('/api/wellness-goals/reports/:month', async (request, response) => {
+  const user = await requireUser(request, response)
+  if (!user) {
+    return
+  }
+
+  const { month } = request.params
+  if (!isValidMonthKey(month)) {
+    response.status(400).send('Invalid wellness report month')
+    return
+  }
+
+  try {
+    const [goalsResult, checkInItems, historyItems] = await Promise.all([
+      db.send(
+        new GetCommand({
+          TableName: tableName,
+          Key: { userId: user.username, date: GOALS_SORT_KEY },
+        }),
+      ),
+      queryRecordsByDatePrefix(user.username, `${CHECK_IN_PREFIX}${month}`),
+      queryRecordsByDatePrefix(user.username, GOALS_HISTORY_PREFIX),
+    ])
+
+    const goals = Array.isArray(goalsResult.Item?.goals)
+      ? goalsResult.Item.goals.filter(isValidWellnessGoal).map(normalizeWellnessGoal)
+      : []
+    const goalHistory = historyItems
+      .filter(
+        (item) =>
+          typeof item.effectiveFrom === 'string' &&
+          isValidDateKey(item.effectiveFrom) &&
+          Array.isArray(item.goals) &&
+          item.goals.every(isValidWellnessGoal),
+      )
+      .map((item) => ({
+        effectiveFrom: item.effectiveFrom,
+        goals: item.goals.map(normalizeWellnessGoal),
+      }))
+      .sort((first, second) => first.effectiveFrom.localeCompare(second.effectiveFrom))
+    const checkIns = checkInItems
+      .filter((item) => {
+        const date = typeof item.date === 'string' ? item.date.slice(CHECK_IN_PREFIX.length) : ''
+        return isValidDateKey(date) && date.startsWith(`${month}-`)
+      })
+      .map((item) => ({
+        date: item.date.slice(CHECK_IN_PREFIX.length),
+        checkedIn: item.checkedIn === true,
+        completedGoalIds: Array.isArray(item.completedGoalIds)
+          ? item.completedGoalIds.filter((id) => typeof id === 'string')
+          : [],
+      }))
+
+    response.json({ month, goals, goalHistory, checkIns })
+  } catch (error) {
+    response.status(500).send(error instanceof Error ? error.message : 'Unable to load wellness report')
   }
 })
 

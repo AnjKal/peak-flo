@@ -15,12 +15,13 @@ import {
 } from '../lib/periodRepository'
 import { compareDateKeys, formatDateKey } from '../utils/date'
 import type { BleedingIntensity, PeriodEntry } from '../types/period'
-import type { WellnessCheckIn, WellnessGoal } from '../types/wellness'
+import type { WellnessCheckIn, WellnessGoal, WellnessGoalScheduleSnapshot } from '../types/wellness'
 
 const PERIOD_STORAGE_KEY = 'period_entries'
 const MONTHLY_NOTES_STORAGE_KEY = 'period_monthly_notes'
 const GOALS_STORAGE_KEY = 'peakflo_daily_goals'
 const CHECK_INS_STORAGE_KEY = 'peakflo_wellness_check_ins'
+const GOAL_HISTORY_STORAGE_KEY = 'peakflo_goal_schedule_history'
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6]
 const PREDEFINED_GOALS: WellnessGoal[] = [
   { id: 'preset-meditate-daily', title: 'Meditate daily', days: EVERY_DAY },
@@ -178,6 +179,46 @@ function persistWellnessGoals(goals: WellnessGoal[]) {
   }
 }
 
+function loadGoalScheduleHistory(): WellnessGoalScheduleSnapshot[] {
+  if (typeof window === 'undefined') {
+    return []
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(GOAL_HISTORY_STORAGE_KEY) ?? '[]')
+    if (!Array.isArray(parsed)) {
+      return []
+    }
+
+    return parsed
+      .filter((value): value is { effectiveFrom: string; goals: unknown[] } => {
+        if (!value || typeof value !== 'object') {
+          return false
+        }
+
+        const snapshot = value as { effectiveFrom?: unknown; goals?: unknown }
+        return (
+          typeof snapshot.effectiveFrom === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(snapshot.effectiveFrom) &&
+          Array.isArray(snapshot.goals)
+        )
+      })
+      .map((snapshot) => ({
+        effectiveFrom: snapshot.effectiveFrom,
+        goals: snapshot.goals.map(normalizeWellnessGoal).filter((goal): goal is WellnessGoal => goal !== null),
+      }))
+      .sort((first, second) => first.effectiveFrom.localeCompare(second.effectiveFrom))
+  } catch {
+    return []
+  }
+}
+
+function persistGoalScheduleHistory(history: WellnessGoalScheduleSnapshot[]) {
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(GOAL_HISTORY_STORAGE_KEY, JSON.stringify(history))
+  }
+}
+
 function loadWellnessCheckIns(): Record<string, WellnessCheckIn> {
   if (typeof window === 'undefined') {
     return {}
@@ -228,6 +269,7 @@ export function usePeriodStorage() {
   const [entries, setEntries] = useState<PeriodEntry[]>(() => loadPeriodEntries())
   const [monthlyNotes, setMonthlyNotes] = useState<Record<string, string>>(() => loadMonthlyNotes())
   const [goals, setGoals] = useState<WellnessGoal[]>(() => loadWellnessGoalCache().goals)
+  const [goalHistory, setGoalHistory] = useState<WellnessGoalScheduleSnapshot[]>(() => loadGoalScheduleHistory())
   const [checkIns, setCheckIns] = useState<Record<string, WellnessCheckIn>>(() => loadWellnessCheckIns())
   const [todayKey, setTodayKey] = useState(() => formatDateKey(new Date()))
   const [isLoading, setIsLoading] = useState(true)
@@ -427,9 +469,16 @@ export function usePeriodStorage() {
   const updateGoals = (nextGoals: WellnessGoal[]) => {
     setGoals(nextGoals)
     persistWellnessGoals(nextGoals)
+    const effectiveFrom = formatDateKey(new Date())
+    const nextHistory = [
+      ...goalHistory.filter((snapshot) => snapshot.effectiveFrom !== effectiveFrom),
+      { effectiveFrom, goals: nextGoals },
+    ].sort((first, second) => first.effectiveFrom.localeCompare(second.effectiveFrom))
+    setGoalHistory(nextHistory)
+    persistGoalScheduleHistory(nextHistory)
 
     if (isRemoteEnabled) {
-      void upsertWellnessGoals(nextGoals).catch((syncError) => {
+      void upsertWellnessGoals(nextGoals, effectiveFrom).catch((syncError) => {
         setError(getErrorMessage(syncError))
       })
     }
@@ -452,6 +501,7 @@ export function usePeriodStorage() {
     entries,
     monthlyNotes,
     goals,
+    goalHistory,
     checkIns,
     todayKey,
     todayCheckIn: checkIns[todayKey] ?? EMPTY_CHECK_IN,

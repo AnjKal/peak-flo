@@ -16,3 +16,21 @@ export interface WellnessGoalsResponse {
   schemaVersion: number
   goals: WellnessGoal[]
 }
+
+export interface WellnessGoalScheduleSnapshot {
+  effectiveFrom: string
+  goals: WellnessGoal[]
+}
+
+export interface WellnessCheckInRecord {
+  date: string
+  checkedIn: boolean
+  completedGoalIds: string[]
+}
+
+export interface WellnessMonthlyReportData {
+  month: string
+  goals: WellnessGoal[]
+  goalHistory: WellnessGoalScheduleSnapshot[]
+  checkIns: WellnessCheckInRecord[]
+}

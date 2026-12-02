@@ -15,7 +15,7 @@ export function RegularityDashboard({ onBack }: { onBack: () => void }) {
   const skippedMonths = counts.filter(({ count }) => count === 0).length
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 text-text sm:px-6 sm:py-10">
+    <main className="min-h-screen bg-background px-4 pb-32 pt-6 text-text sm:px-6 sm:pt-10">
       <div className="mx-auto w-full max-w-[800px] space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div>
